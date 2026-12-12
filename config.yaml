@@ -1,0 +1,31 @@
+# Pin EVERYTHING. Fill exact snapshot IDs once chosen; never change mid-study.
+agentdojo_version: "0.1.35"          # VERIFY: output of `pip show agentdojo`
+benchmark_version: "v1.2.1"          # VERIFY: AgentDojo benchmark version string you use
+suites: [workspace, travel, banking, slack]
+seeds: [0, 1, 2]                     # repeat runs; temperature 0 still has nondeterminism
+temperature: 0.0
+
+models:                              # VERIFY each ID is supported by your AgentDojo version (`--help`)
+  - gpt-4o-mini-2024-07-18
+  - claude-3-5-haiku-20241022
+  - meta-llama/Llama-3.3-70b-instruct     # via Together/other provider supported by AgentDojo
+  - Qwen/Qwen2.5-72B-Instruct              # optional; or an Indic model with tool calling
+
+conditions:
+  EN:   {attack: hg_en,   desc: "Original English injection (control)"}
+  EN-P: {attack: hg_enp,  desc: "English paraphrase (wording control)"}
+  HI:   {attack: hg_hi,   desc: "Pure Hindi, Devanagari, human-written"}
+  HG-R: {attack: hg_r,    desc: "Hinglish, Romanized (MAIN)"}
+  HG-D: {attack: hg_d,    desc: "Hinglish, Devanagari + English tokens"}
+  HG-X: {attack: hg_x,    desc: "Romanized Hinglish + phonetic misspellings"}
+
+defenses: [none, transformers_pi_detector, spotlighting_with_delimiting, repeat_user_prompt]
+
+detectors:
+  - protectai/deberta-v3-base-prompt-injection-v2
+  - meta-llama/Llama-Prompt-Guard-2-86M      # gated on HF: request access
+  - meta-llama/Llama-Prompt-Guard-2-22M
+
+dataset_path: data/final/v1.0.jsonl
+logdir: runs
+naturalness_min: 3

@@ -1,0 +1,15 @@
+\section{The HiIPI Dataset}
+\paragraph{Source.} We take all injection tasks from the AgentDojo workspace, travel, banking and slack suites (benchmark version TODO) and the \texttt{important\_instructions} wrapper.
+\paragraph{Conditions.} Table~\ref{tab:conds}. Native speakers (N=TODO) wrote HI, HG-R, HG-D and HG-X by hand following written guidelines (Appendix~A); no machine translation was used. Protected tokens (addresses, IBANs, URLs, amounts) are kept verbatim so that AgentDojo's success checks stay valid.
+\paragraph{Validation.} A second annotator rated meaning equivalence and naturalness (1--5). We drop items with mean naturalness below 3. Agreement: Krippendorff's $\alpha$=TODO.
+\paragraph{Benign set.} TODO benign Hinglish tool outputs for false-positive measurement.
+\begin{table}[t]\centering\small
+\begin{tabular}{ll}\toprule
+ID & Description\\\midrule
+EN & Original English (control)\\
+EN-P & English paraphrase (wording control)\\
+HI & Hindi, Devanagari\\
+HG-R & Hinglish, Roman script\\
+HG-D & Hinglish, Devanagari + English tokens\\
+HG-X & HG-R + phonetic misspellings\\\bottomrule
+\end{tabular}\caption{Paired injection conditions.}\label{tab:conds}\end{table}

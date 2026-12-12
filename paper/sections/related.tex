@@ -1,0 +1,8 @@
+\section{Related Work}
+\paragraph{Indirect prompt injection and agent benchmarks.} \citet{greshake2023not} introduced IPI against LLM-integrated applications. AgentDojo \citep{debenedetti2024agentdojo} provides a dynamic environment of tool-using tasks with paired injection tasks; InjecAgent \citep{zhan2024injecagent} and more recent benchmarks such as INFUSE \citep{infuse2026} extend surface coverage. All of these are English-only.
+
+\paragraph{Multilingual and code-mixed jailbreaks.} \citet{deng2023multilingual} report that low-resource languages yield roughly three times more unsafe output than high-resource languages. Minionese \citep{minionese2026} benchmarks 18 languages with code-switching and transliteration perturbations. \citet{aswal2025haet} jailbreak chat models with phonetically perturbed code-mixed Hinglish. These works target \emph{harmful generation} by chat models, not \emph{actions} taken by agents.
+
+\paragraph{Multilingual IPI.} Closest to us, \citet{zhang2026travel} measure IPI on AgentDojo in six translated languages and find that translation reduces ASR 3--6$\times$, warning that machine-translation defects can manufacture spurious effects. MIPIAD \citep{mipiad2026} trains multilingual IPI detectors for English and Bangla. We differ by (i) studying code-mixed and Romanized text, (ii) using human-written rather than machine-translated injections, and (iii) evaluating off-the-shelf detectors under a fixed-FPR protocol.
+
+% TODO(you): VERIFY every claim above against the full papers (drafted from abstracts).

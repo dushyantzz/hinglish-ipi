@@ -1,0 +1,14 @@
+\section{Introduction}
+LLM agents increasingly read untrusted content (emails, reviews, chat messages) and act on it through tools, which exposes them to \emph{indirect prompt injection} (IPI): instructions embedded in that content that hijack the agent \citep{greshake2023not}. Prompt injection is ranked the top risk for LLM applications \citep{owasp2025}.
+
+In India, a large share of that content is code-mixed: Hindi and English mixed within a sentence, usually typed in Roman script (``Hinglish''). Safety research on multilingual inputs has mostly studied \emph{translated} prompts against chat models \citep{deng2023multilingual}, with code-switching and transliteration recently included in jailbreak benchmarks \citep{minionese2026} and Hinglish phonetic perturbations shown to bypass chat-model filters \citep{aswal2025haet}. At the agent layer, \citet{zhang2026travel} found the opposite of the multilingual-jailbreak intuition: translating IPI into six languages, including Hindi, \emph{lowered} attack success and did not degrade an English-mined monitor.
+
+% TODO(you): one paragraph on why code-mixing could behave differently from translation:
+% it preserves English tool names, arguments, and imperative verbs; it is out-of-distribution for detectors trained on monolingual data.
+
+We ask whether that conclusion holds for code-mixed text. Our contributions:
+\begin{enumerate}
+\item \textbf{HiIPI}, a native-speaker-written set of AgentDojo injection tasks in six paired conditions (English, English paraphrase, Hindi, Romanized Hinglish, Devanagari Hinglish, phonetically perturbed Hinglish), with naturalness and meaning annotations.
+\item A paired measurement across M agents and four defenses that separates language effects from wording effects. % TODO headline number
+\item A detector study showing whether off-the-shelf injection classifiers keep their recall on Hinglish. % TODO headline number
+\end{enumerate}

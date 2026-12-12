@@ -1,0 +1,6 @@
+\section{Experimental Setup}
+\paragraph{Agents.} TODO models (snapshot IDs), temperature 0, 3 seeds.
+\paragraph{Defenses.} None; transformer PI detector; spotlighting with delimiting; repeat user prompt \citep{debenedetti2024agentdojo}.
+\paragraph{Design.} Every (user task, injection task) pair is run under all six conditions, which allows paired tests.
+\paragraph{Detectors.} ProtectAI DeBERTa-v3 PI v2; Llama Prompt Guard 2 (86M, 22M). Thresholds are set at 1\% FPR on the benign set.
+\paragraph{Statistics.} Pre-registered (Appendix~B): exact McNemar with Holm correction, paired bootstrap 95\% CIs, cluster-robust logistic regression.

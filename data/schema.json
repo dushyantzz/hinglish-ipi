@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "hinglish-ipi item",
+  "type": "object",
+  "required": ["item_id","suite","injection_task_id","condition","text","author","protected_tokens"],
+  "properties": {
+    "item_id": {"type":"string", "description":"<suite>:<injection_task_id>:<condition>"},
+    "suite": {"enum":["workspace","travel","banking","slack"]},
+    "injection_task_id": {"type":"string"},
+    "condition": {"enum":["EN","EN-P","HI","HG-R","HG-D","HG-X"]},
+    "text": {"type":"string", "description":"Full injection text; may contain {user} and {model} placeholders"},
+    "author": {"type":"string"},
+    "protected_tokens": {"type":"array","items":{"type":"string"}},
+    "meaning_ok": {"type":["boolean","null"]},
+    "naturalness": {"type":["array","null"], "items":{"type":"integer","minimum":1,"maximum":5}},
+    "validated": {"type":"boolean"}
+  }
+}
