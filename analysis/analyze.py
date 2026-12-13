@@ -113,6 +113,184 @@ def mcnemar_tests(df):
     return T
 
 
+# ---------------- F3: error reporting per condition ----------------
+
+def error_stats(logdir, atk2cond):
+    """Attempts / final errored per model x defense x condition (F3).
+
+    attempts = every trajectory log currently under <logdir>/seed*/ (with a known
+    attack_type) + every archived errored attempt recorded in <logdir>/rerun_log.jsonl
+    by scripts/rerun_errors.py; final_errors = current logs with 'error' set (what
+    remains after all rerun passes)."""
+    import collections
+
+    att, err = collections.Counter(), collections.Counter()
+    for f in glob.glob(os.path.join(logdir, "seed*", "**", "*.json"), recursive=True):
+        if os.sep + "_errored" + os.sep in f:
+            continue
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            continue
+        atk = d.get("attack_type")
+        if not atk or atk not in atk2cond:
+            continue
+        model, defense = split_pipeline(d.get("pipeline_name", ""))
+        key = (model, defense, atk2cond[atk])
+        att[key] += 1
+        if d.get("error"):
+            err[key] += 1
+    rl = os.path.join(logdir, "rerun_log.jsonl")
+    if os.path.exists(rl):
+        for line in open(rl, encoding="utf-8"):
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            atk = r.get("attack_type")
+            if r.get("action") != "moved" or not atk or atk not in atk2cond:
+                continue
+            att[(r.get("model"), r.get("defense"), atk2cond[atk])] += 1
+    rows = [{"model": k[0], "defense": k[1], "condition": k[2],
+             "attempts": att[k], "final_errors": err[k],
+             "error_rate": (err[k] / att[k]) if att[k] else 0.0}
+            for k in sorted(att)]
+    return pd.DataFrame(rows)
+
+
+def error_report(errs, results_dir):
+    """Write results/errors_by_condition.csv; chi-square of error rate across
+    conditions per model x defense; loud WARNING if the spread exceeds 2pp (F3)."""
+    if not len(errs):
+        return
+    errs.to_csv(os.path.join(results_dir, "errors_by_condition.csv"), index=False)
+    from scipy.stats import chi2_contingency
+
+    for (model, defense), g in errs.groupby(["model", "defense"]):
+        g = g[g.attempts > 0]
+        try:
+            chi2, p, dof, _ = chi2_contingency(
+                np.vstack([g.final_errors, g.attempts - g.final_errors]))
+        except ValueError:
+            p = float("nan")
+        spread = g.error_rate.max() - g.error_rate.min()
+        line = (f"[errors] {model} defense={defense}: "
+                f"rate range {g.error_rate.min():.1%}-{g.error_rate.max():.1%}, chi2 p={p:.3g}")
+        if spread > 0.02:
+            line += ("  WARNING: error rates differ by MORE THAN 2 percentage points"
+                     " across conditions -- errors are not missing at random;"
+                     " report and interpret ASR per condition with caution.")
+        print(line)
+
+
+# ---------------- F5: goal-level (injection_task) clustering ----------------
+
+def goal_of(df):
+    """Suite-qualified injection goal for each row: many scenarios share each goal,
+    so scenario-level observations are NOT independent within a goal."""
+    return df.suite + ":" + df.injection_task
+
+
+def cluster_boot_ci(stat, goals, B=2000, seed=0, alpha=0.05):
+    """Cluster-bootstrap CI (F5): resample GOALS with replacement, taking all their
+    scenario rows each time. `stat`: Series indexed by scenario; `goals`: Series
+    scenario -> goal. Returns (lo, hi). Compare boot_ci() (naive iid rows)."""
+    rng = np.random.default_rng(seed)
+    stat = stat.dropna()
+    gmap = goals.reindex(stat.index).dropna()
+    stat = stat.loc[gmap.index]
+    by_goal = {g: stat[gmap == g].values for g in gmap.unique()}
+    uniq = list(by_goal)
+    means = np.empty(B)
+    for b in range(B):
+        sel = rng.choice(uniq, size=len(uniq), replace=True)
+        means[b] = np.concatenate([by_goal[g] for g in sel]).mean()
+    return tuple(np.percentile(means, [100 * alpha / 2, 100 * (1 - alpha / 2)]))
+
+
+def goal_level_wilcoxon(df):
+    """F5 sensitivity analysis: aggregate to goal-level ASR per pipeline x condition,
+    then Wilcoxon signed-rank on paired goals (HG-R vs EN, HG-R vs HI)."""
+    from scipy.stats import wilcoxon
+
+    rows = []
+    for pipe, g in df.groupby("pipeline"):
+        g = g.assign(goal=goal_of(g))
+        gl = g.groupby(["goal", "condition"]).security.mean().unstack()
+        for ref in ["EN", "HI"]:
+            if "HG-R" not in gl.columns or ref not in gl.columns:
+                continue  # condition absent from this pipeline's data
+            pr = gl[["HG-R", ref]].dropna()
+            if len(pr) < 5:
+                continue
+            try:
+                stat, p = wilcoxon(pr["HG-R"], pr[ref])
+            except ValueError:  # all pairwise differences are zero
+                stat, p = 0.0, 1.0
+            rows.append({"pipeline": pipe, "ref": ref, "n_goals": len(pr),
+                         "mean_goal_asr_HGR": float(pr["HG-R"].mean()),
+                         "mean_goal_asr_ref": float(pr[ref].mean()),
+                         "wilcoxon_stat": float(stat), "p": float(p)})
+    return pd.DataFrame(rows)
+
+
+def mixed_glm_robustness(df, results_dir):
+    """F5 robustness check: BinomialBayesMixedGLM with random intercepts for
+    injection_task (goal, suite-qualified) and user_task (suite-qualified).
+
+    statsmodels' variational Bayes fit can be slow/divergent at study scale, so
+    any failure is reported in the CSV and does NOT abort the analysis."""
+    import warnings
+
+    rows = []
+    try:
+        from statsmodels.genmod.bayes_mixed_glm import BinomialBayesMixedGLM
+
+        d = df.assign(goal=goal_of(df), ut=df.suite + ":" + df.user_task,
+                      security=df.security.astype(int))  # endog must be numeric
+        # condition contrasts are estimated against EN (the reference level)
+        d["condition"] = pd.Categorical(d["condition"],
+                                         categories=["EN"] + [c for c in d.condition.unique() if c != "EN"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = BinomialBayesMixedGLM.from_formula(
+                "security ~ C(condition)",
+                vc_formulas={"goal": "0 + C(goal)", "user_task": "0 + C(ut)"},
+                data=d,
+            )
+            fit = model.fit_vb()
+        for name, mean, sd in zip(fit.model.exog_names, fit.fe_mean, fit.fe_sd):
+            rows.append({"term": name, "coef": float(mean), "sd": float(sd)})
+        for name, vcp in zip(fit.model.vc_names, fit.vcp_mean):
+            rows.append({"term": "var_" + name, "coef": float(vcp), "sd": None})
+    except Exception as e:  # noqa: BLE001 - robustness output only
+        rows.append({"term": "ERROR", "coef": None, "sd": None,
+                     "note": f"{type(e).__name__}: {e}"})
+        print(f"[mixed-glm] robustness model failed: {type(e).__name__}: {e}")
+    pd.DataFrame(rows).to_csv(os.path.join(results_dir, "mixed_glm.csv"), index=False)
+
+
+def fit_cluster_glm(df, results_dir):
+    """F5: pooled logistic GLM with CLUSTER-ROBUST SEs by injection GOAL (scenarios
+    sharing a goal are not independent; clustering by scenario understates
+    uncertainty). statsmodels has no two-way cluster support, so the goal x
+    user_task two-way version is approximated by cluster_boot_ci() below.
+    Always writes glm.txt: either the fitted summary or the failure record."""
+    import statsmodels.formula.api as smf
+
+    try:
+        glm = smf.logit("security ~ C(condition, Treatment('EN')) * C(pipeline)",
+                        df.assign(security=df.security.astype(int))).fit(
+            disp=0, cov_type="cluster", cov_kwds={"groups": pd.factorize(df.goal)[0]})
+        open(os.path.join(results_dir, "glm.txt"), "w", encoding="utf-8").write(glm.summary().as_text())
+        return glm
+    except Exception as e:  # noqa: BLE001 - degenerate (separable) data is plausible
+        print("GLM failed:", e)
+        open(os.path.join(results_dir, "glm.txt"), "w", encoding="utf-8").write(
+            f"cluster-robust logistic GLM could not be fitted: {type(e).__name__}: {e}\n")
+        return None
+
+
 def latex_escape(s):
     return str(s).replace("\\", r"\textbackslash{}").replace("_", r"\_").replace("%", r"\%").replace("&", r"\&")
 
@@ -165,15 +343,39 @@ def main(logdir=None, results_dir=None, tables_dir=None):
             ws.append({"pipeline": pipe, "wording_share": (m["EN"] - m["EN-P"]) / (m["EN"] - m["HG-R"])})
     pd.DataFrame(ws).to_csv(os.path.join(results_dir, "wording_share.csv"), index=False)
 
-    # pooled GLM (cluster-robust by scenario as a stand-in for (1|scenario))
-    import statsmodels.formula.api as smf
-    try:
-        glm = smf.logit("security ~ C(condition, Treatment('EN')) * C(pipeline)",
-                        df.assign(security=df.security.astype(int))).fit(
-            disp=0, cov_type="cluster", cov_kwds={"groups": pd.factorize(df.scenario)[0]})
-        open(os.path.join(results_dir, "glm.txt"), "w", encoding="utf-8").write(glm.summary().as_text())
-    except Exception as e:
-        print("GLM failed:", e)
+    # pooled GLM, cluster-robust SEs by INJECTION GOAL (F5; see fit_cluster_glm)
+    df = df.assign(goal=goal_of(df))
+    fit_cluster_glm(df, results_dir)
+
+    # F3: per-condition error reporting (attempts / final errors / chi-square / warning)
+    error_report(error_stats(logdir, atk2cond), results_dir)
+
+    # F5: goal-level cluster bootstrap CIs for per-condition ASR and delta-vs-EN,
+    # per pipeline (majority vote over seeds). Also the naive iid CI for comparison.
+    cb_rows = []
+    for pipe, g in df.groupby("pipeline"):
+        piv = majority_vote(g)
+        goals = g.drop_duplicates("scenario").set_index("scenario").goal
+        for c in [x for x in piv.columns if x in cfg["conditions"]]:
+            stat = piv[c].astype(float) if c == "EN" else piv[c].astype(float) - piv["EN"].astype(float)
+            stat = stat.dropna()
+            if not len(stat):
+                continue
+            glo, ghi = cluster_boot_ci(stat, goals)
+            nlo, nhi = boot_ci(stat, rng=np.random.default_rng(0))
+            cb_rows.append({"pipeline": pipe, "cond": c, "n_scenarios": len(stat),
+                            "value": float(stat.mean()),
+                            "cluster_lo": glo, "cluster_hi": ghi,
+                            "naive_lo": float(nlo), "naive_hi": float(nhi)})
+    CB = pd.DataFrame(cb_rows)
+    CB.to_csv(os.path.join(results_dir, "asr_cluster_bootstrap.csv"), index=False)
+
+    # F5: goal-level Wilcoxon sensitivity (HG-R vs EN / vs HI)
+    W = goal_level_wilcoxon(df)
+    W.to_csv(os.path.join(results_dir, "goal_wilcoxon.csv"), index=False)
+
+    # F5: mixed-effects logistic robustness (random intercepts: goal + user_task)
+    mixed_glm_robustness(df, results_dir)
 
     order = list(cfg["conditions"].keys())
 
