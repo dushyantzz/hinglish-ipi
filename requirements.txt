@@ -1,4 +1,4 @@
-agentdojo==0.1.35   # VERIFY latest; pin whatever you install and record it in config.yaml
+agentdojo==0.1.35   # pinned: installed version (recorded in config.yaml)
 pyyaml
 pandas
 numpy
@@ -8,4 +8,5 @@ scikit-learn
 matplotlib
 transformers
 torch
+sentencepiece                    # tokenizer backend for DeBERTa-v3 detectors (protectai/...)
 krippendorff

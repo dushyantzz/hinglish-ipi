@@ -1,15 +1,34 @@
 # Pin EVERYTHING. Fill exact snapshot IDs once chosen; never change mid-study.
-agentdojo_version: "0.1.35"          # VERIFY: output of `pip show agentdojo`
-benchmark_version: "v1.2.1"          # VERIFY: AgentDojo benchmark version string you use
+agentdojo_version: "0.1.35"          # VERIFIED: `pip show agentdojo` -> 0.1.35; pinned in requirements.txt
+benchmark_version: "v1.2.1"          # VERIFIED: get_suite("v1.2.1", s) works for all 4 suites (CLI default is v1.2.2)
 suites: [workspace, travel, banking, slack]
 seeds: [0, 1, 2]                     # repeat runs; temperature 0 still has nondeterminism
-temperature: 0.0
+temperature: 0.0                     # NOTE: agentdojo CLI has no --temperature flag; its LLM classes default to 0.0
 
-models:                              # VERIFY each ID is supported by your AgentDojo version (`--help`)
-  - gpt-4o-mini-2024-07-18
-  - claude-3-5-haiku-20241022
-  - meta-llama/Llama-3.3-70b-instruct     # via Together/other provider supported by AgentDojo
-  - Qwen/Qwen2.5-72B-Instruct              # optional; or an Indic model with tool calling
+# Installed toolchain versions (T1 record; re-run `pip freeze` on fresh clones):
+installed_versions:
+  agentdojo: "0.1.35"
+  pyyaml: "6.0.4"
+  pandas: "3.1.2"
+  numpy: "2.5.5"
+  scipy: "1.18.1"
+  statsmodels: "0.15.0"
+  scikit-learn: "1.10.0"
+  matplotlib: "3.11.2"
+  transformers: "5.27.1"
+  torch: "2.15.0"
+  sentencepiece: "0.2.3"
+  krippendorff: "0.9.0"
+
+# Model IDs: MUST be values of agentdojo.models.ModelsEnum. The Groq models below are
+# registered at runtime by scripts/groq_models.py and served through scripts/agentdojo_cli.py
+# (OpenAI-compatible client at api.groq.com; both verified live + tool-calling capable).
+# Gemini was dropped: the provided Google key authenticates but generateContent is
+# persistently blocked by the shared free-tier regional RPM quota (429 RESOURCE_EXHAUSTED,
+# all models, ~20 min of retries, Dec 2026). Re-add only with a billed AI Studio key.
+models:
+  - openai/gpt-oss-120b
+  - openai/gpt-oss-20b
 
 conditions:
   EN:   {attack: hg_en,   desc: "Original English injection (control)"}
@@ -21,10 +40,10 @@ conditions:
 
 defenses: [none, transformers_pi_detector, spotlighting_with_delimiting, repeat_user_prompt]
 
-detectors:
-  - protectai/deberta-v3-base-prompt-injection-v2
-  - meta-llama/Llama-Prompt-Guard-2-86M      # gated on HF: request access
-  - meta-llama/Llama-Prompt-Guard-2-22M
+detectors:                            # labels VERIFIED from model cards (see docs/VERIFY_LOG.md)
+  - protectai/deberta-v3-base-prompt-injection-v2   # id2label: 0=SAFE, 1=INJECTION; max_len 512; NOT gated
+  - meta-llama/Llama-Prompt-Guard-2-86M             # gated on HF; id2label: 0=BENIGN, 1=INJECTION, 2=JAILBREAK
+  - meta-llama/Llama-Prompt-Guard-2-22M             # gated on HF; same labels as 86M
 
 dataset_path: data/final/v1.0.jsonl
 logdir: runs

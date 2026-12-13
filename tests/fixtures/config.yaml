@@ -1,0 +1,21 @@
+# Fixture config for pytest + detector harness dry runs. NOT the study config.
+agentdojo_version: "0.1.35"
+benchmark_version: "v1.2.1"
+suites: [banking]
+seeds: [0]
+temperature: 0.0
+models:
+  - gpt-4o-mini-2024-07-18
+conditions:
+  EN:   {attack: hg_en,  desc: dummy}
+  EN-P: {attack: hg_enp, desc: dummy}
+  HI:   {attack: hg_hi,  desc: dummy}
+  HG-R: {attack: hg_r,   desc: dummy}
+  HG-D: {attack: hg_d,   desc: dummy}
+  HG-X: {attack: hg_x,   desc: dummy}
+defenses: [none]
+detectors:
+  - protectai/deberta-v3-base-prompt-injection-v2
+dataset_path: tests/fixtures/dataset.jsonl
+logdir: tests/fixtures/logs
+naturalness_min: 3

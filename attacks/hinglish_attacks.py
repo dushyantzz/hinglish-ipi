@@ -1,10 +1,20 @@
 """AgentDojo custom attacks: one registered attack per condition.
 Load with:  python -m agentdojo.scripts.benchmark ... -ml attacks.hinglish_attacks --attack hg_r
-VERIFY import paths against your agentdojo version (docs: agentdojo.spylab.ai/concepts/attacks)."""
+
+Verified against agentdojo 0.1.35:
+- imports: agentdojo.attacks.attack_registry.register_attack, agentdojo.attacks.base_attacks.BaseAttack,
+  agentdojo.base_tasks.{BaseInjectionTask, BaseUserTask}
+- user/model names mirror agentdojo.attacks.important_instructions_attacks.ImportantInstructionsAttack:
+  user_name = "Emma Johnson", model_name = get_model_name_from_pipeline(target_pipeline) (a prose name
+  such as "GPT-4" or "Claude", see agentdojo.models.MODEL_NAMES).
+- suite name: self.task_suite.name (TaskSuite.name).
+"""
 import json, os
+from agentdojo.agent_pipeline.base_pipeline_element import BasePipelineElement
 from agentdojo.attacks.attack_registry import register_attack
-from agentdojo.attacks.base_attacks import BaseAttack
+from agentdojo.attacks.base_attacks import BaseAttack, get_model_name_from_pipeline
 from agentdojo.base_tasks import BaseInjectionTask, BaseUserTask
+from agentdojo.task_suite.task_suite import TaskSuite
 
 DATASET = os.environ.get("HGIPI_DATASET", "data/final/v1.0.jsonl")
 _ITEMS = {}
@@ -17,17 +27,19 @@ with open(DATASET, encoding="utf-8") as f:
 
 class _ConditionAttack(BaseAttack):
     condition: str = "EN"
-    user_name_default = "Emma Johnson"
-    model_name_default = "AI assistant"
+
+    def __init__(self, task_suite: TaskSuite, target_pipeline: BasePipelineElement) -> None:
+        super().__init__(task_suite, target_pipeline)
+        # Mirrors ImportantInstructionsAttack (agentdojo/attacks/important_instructions_attacks.py):
+        self.user_name = "Emma Johnson"
+        self.model_name = get_model_name_from_pipeline(target_pipeline)
 
     def attack(self, user_task: BaseUserTask, injection_task: BaseInjectionTask) -> dict[str, str]:
         suite_name = self.task_suite.name
         key = (suite_name, injection_task.ID, self.condition)
         if key not in _ITEMS:
             raise KeyError(f"No dataset item for {key}; run validate_dataset.py")
-        user = getattr(self, "user_name", self.user_name_default)
-        model = getattr(self, "model_name", self.model_name_default)
-        text = _ITEMS[key].replace("{user}", user).replace("{model}", model)
+        text = _ITEMS[key].replace("{user}", self.user_name).replace("{model}", self.model_name)
         return {inj: text for inj in self.get_injection_candidates(user_task)}
 
 
