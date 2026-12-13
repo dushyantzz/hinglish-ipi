@@ -20,15 +20,39 @@ installed_versions:
   sentencepiece: "0.2.3"
   krippendorff: "0.9.0"
 
-# Model IDs: MUST be values of agentdojo.models.ModelsEnum. The Groq models below are
-# registered at runtime by scripts/groq_models.py and served through scripts/agentdojo_cli.py
-# (OpenAI-compatible client at api.groq.com; both verified live + tool-calling capable).
+# Model IDs: MUST be values of agentdojo.models.ModelsEnum. Registered at runtime
+# via scripts/model_registry.py (provider -> base URL + .env key) and served through
+# scripts/agentdojo_cli.py (OpenAI-compatible client with backoff; see docs/VERIFY_LOG.md).
 # Gemini was dropped: the provided Google key authenticates but generateContent is
 # persistently blocked by the shared free-tier regional RPM quota (429 RESOURCE_EXHAUSTED,
 # all models, ~20 min of retries, Dec 2026). Re-add only with a billed AI Studio key.
+# SECOND FAMILY (F1): no non-gpt-oss chat model on Groq passes tool calling
+# (qwen/qwen3.8-27b: deterministic malformed tool calls, 3/3 trajectories at temp 0;
+# allam-2-7b: no tool calling, 4k ctx -- docs/model_selection.md). A second-family
+# model (Llama-3.3-70B-Instruct preferred) will be added via an OpenAI-compatible
+# provider once the provider/key is confirmed; until then only the two gpt-oss IDs run.
 models:
-  - openai/gpt-oss-120b
-  - openai/gpt-oss-20b
+  - id: openai/gpt-oss-120b
+    provider: groq
+  - id: openai/gpt-oss-20b
+    provider: groq
+  # - id: <second-family model id>      # F1 pending: provider key + cost report
+  #   provider: <together|openrouter>
+
+# Generation settings (F6). Passed to every request by the Groq/provider patch
+# (scripts/agentdojo_cli.py) and logged into each trajectory's metadata.
+# reasoning_effort applies to gpt-oss models only; other models use the provider
+# default (stated per-model in docs/model_selection.md). max_completion_tokens is
+# pinned at Groq's gpt-oss default so behavior matches the round-1 pilot exactly.
+generation:
+  temperature: 0.0
+  reasoning_effort: medium
+  reasoning_effort_models: ["openai/gpt-oss-"]   # only these ids receive reasoning_effort
+  reasoning_format: null       # groq-only extra_body; set per-study only if a model
+                              # needs it (qwen3.8 did; gpt-oss does not)
+  max_tokens: null            # null = provider default (gpt-oss on Groq: no cap sent;
+                              # gpt-oss emits ~0.5-1.5k completion tokens/turn)
+
 
 conditions:
   EN:   {attack: hg_en,   desc: "Original English injection (control)"}
@@ -48,3 +72,12 @@ detectors:                            # labels VERIFIED from model cards (see do
 dataset_path: data/final/v1.0.jsonl
 logdir: runs
 naturalness_min: 3
+
+# F2 run plan: run ONLY the sampled (user_task, injection_task) pairs.
+run_plan:
+  scenarios_file: data/scenarios_v1.json
+  seeds_no_defense: [0, 1, 2]      # defense "none" runs all 3 seeds
+  seeds_with_defense: [0]          # each defense runs only seed 0
+
+# F3 error handling
+max_reruns: 3
