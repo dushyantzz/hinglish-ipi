@@ -11,6 +11,8 @@ which patches agentdojo's get_llm to build an OpenAI client pointed at Groq's en
 """
 from agentdojo.models import MODEL_NAMES, MODEL_PROVIDERS, ModelsEnum
 
+from model_registry import register_model
+
 GROQ_MODELS = {
     "OPENAI_GPT_OSS_120B": ("openai/gpt-oss-120b", "GPT-OSS 120B (Groq)"),
     "OPENAI_GPT_OSS_20B": ("openai/gpt-oss-20b", "GPT-OSS 20B (Groq)"),
@@ -18,24 +20,8 @@ GROQ_MODELS = {
 
 
 def register_groq_model(name, value, prose):
-    """Idempotently add ONE model to ModelsEnum / MODEL_PROVIDERS / MODEL_NAMES.
-
-    Also appends to ModelsEnum._member_names_ so iteration works (click declares
-    `--model` as click.Choice([v for v in ModelsEnum]); see scripts/gemini_models.py).
-    Used by register_groq_models() and by scripts/smoke_model.py (arbitrary candidates).
-    """
-    if value in ModelsEnum._value2member_map_:
-        return ModelsEnum._value2member_map_[value]
-    member = str.__new__(ModelsEnum, value)
-    member._name_ = name
-    member._value_ = value
-    ModelsEnum._member_map_[name] = member
-    ModelsEnum._value2member_map_.setdefault(value, member)
-    if name not in ModelsEnum._member_names_:
-        ModelsEnum._member_names_.append(name)
-    MODEL_PROVIDERS[member] = "groq"
-    MODEL_NAMES[member] = prose
-    return member
+    """Idempotently add ONE Groq model (kept for scripts/smoke_model.py)."""
+    return register_model(name, value, "groq", prose)
 
 
 def register_groq_models():

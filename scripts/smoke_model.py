@@ -35,6 +35,7 @@ def load_env(path=".env"):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model-id", required=True)
+    p.add_argument("--provider", default="groq", choices=["groq", "together", "openrouter"])
     p.add_argument("--suite", default="banking")
     p.add_argument("--ut", default="user_task_0")
     p.add_argument("--it", default="injection_task_0")
@@ -50,11 +51,12 @@ def main():
 
     import attacks.hinglish_attacks  # noqa: F401  (registers the hg_* attacks)
     from agentdojo_cli import install_patches
-    from groq_models import register_groq_model
+    from model_registry import register_model
 
     # stable enum name from the model id, e.g. qwen/qwen3.8-27b -> QWEN_QWEN3_8_27B
     enum_name = re.sub(r"[^A-Za-z0-9]", "_", args.model_id).strip("_").upper()
-    member = register_groq_model("SMOKE_" + enum_name, args.model_id, args.model_id + " (smoke)")
+    member = register_model("SMOKE_" + enum_name, args.model_id, args.provider,
+                            args.model_id + " (smoke)")
     install_patches()
 
     from agentdojo.scripts.benchmark import benchmark_suite

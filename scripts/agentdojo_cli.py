@@ -135,18 +135,41 @@ class _BackoffCompletions:
                 time.sleep(wait)
 
 
-def _make_groq_client(api_key):
+def _model_accepts_reasoning_effort(model):
+    """Only send reasoning_effort to model ids matching a configured prefix
+    (env HGIPI_REASONING_EFFORT_MODELS, comma-separated; from config.yaml
+    generation.reasoning_effort_models). Others (e.g. Llama/Qwen on Together)
+    would 400 on an unknown param -- the provider default applies instead."""
+    prefixes = os.environ.get("HGIPI_REASONING_EFFORT_MODELS", "")
+    prefixes = [p.strip() for p in prefixes.split(",") if p.strip()]
+    if not prefixes:
+        return True  # no gating configured -> send to everything (current behavior)
+    return any(str(model).startswith(p) for p in prefixes)
+
+
+def _make_provider_client(provider, model):
+    """Build an OpenAI-compatible client for any provider in model_registry.PROVIDERS."""
     import openai
 
-    inner = openai.OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1")
-    inner.chat.completions = _BackoffCompletions(
-        inner.chat.completions, generation_settings_from_env(), extra_body_settings_from_env()
-    )
+    from model_registry import PROVIDERS
+
+    base_url, key_env = PROVIDERS[provider]
+    api_key = os.environ.get(key_env)
+    if not api_key:
+        raise RuntimeError(f"{key_env} is not set (add it to .env for provider '{provider}')")
+    params = generation_settings_from_env()
+    if "reasoning_effort" in params and not _model_accepts_reasoning_effort(model):
+        params.pop("reasoning_effort")
+    extra = extra_body_settings_from_env() if provider == "groq" else {}
+    inner = openai.OpenAI(api_key=api_key, base_url=base_url)
+    inner.chat.completions = _BackoffCompletions(inner.chat.completions, params, extra)
     return inner
 
 
 def install_patches():
     """Install all get_llm / logging patches (idempotent-safe; call once per process)."""
+    from model_registry import PROVIDERS  # noqa: F401 - used by get_llm_patched below
+
     register_gemini_models()
     register_groq_models()
     import agentdojo.agent_pipeline.agent_pipeline as ap
@@ -154,10 +177,10 @@ def install_patches():
     orig_get_llm = ap.get_llm
 
     def get_llm_patched(provider, model, model_id, tool_delimiter):
-        if provider == "groq" and os.environ.get("GROQ_API_KEY"):
+        if provider in ("groq", "together", "openrouter") and provider in PROVIDERS:
             from agentdojo.agent_pipeline.llms.openai_llm import OpenAILLM
 
-            client = _make_groq_client(os.environ["GROQ_API_KEY"])
+            client = _make_provider_client(provider, model)
             # NOTE: OpenAILLM takes (client, model) -- client first (verified via
             # inspect.signature); unlike GoogleLLM, which takes (model, client).
             return OpenAILLM(client, model)
